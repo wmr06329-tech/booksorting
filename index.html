@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>도서관의 달인 - 청구기호 마스터</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap');
+        
+        :root {
+            --lib-bg: #fdfbf7;
+            --lib-wood: #5d3a1a;
+            --lib-shelf: #3e2712;
+            --lib-paper: #ffffff;
+            --lib-accent: #8b5cf6;
+        }
+
+        body { 
+            font-family: 'Noto Sans KR', sans-serif; 
+            background-color: var(--lib-bg); 
+            overflow: hidden; 
+            height: 100vh;
+            width: 100vw;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            color: #2d241e;
+        }
+
+        /* 책장 레이아웃 */
+        .shelf-area {
+            flex: 1;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            padding-bottom: 24px;
+            background: linear-gradient(transparent 85%, var(--lib-shelf) 85%);
+            perspective: 1000px;
+        }
+
+        .shelf-inner {
+            display: flex;
+            align-items: flex-end;
+            gap: 6px;
+            padding: 0 10px;
+            max-width: 600px;
+            width: 100%;
+            justify-content: center;
+        }
+
+        /* 책 디자인 */
+        .book-spine {
+            position: relative;
+            width: 54px;
+            height: 240px;
+            background: #f1ede4;
+            border-radius: 2px 4px 4px 2px;
+            box-shadow: 2px 2px 8px rgba(0,0,0,0.15);
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            cursor: grab;
+            touch-action: none;
+            will-change: transform, box-shadow;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            border-left: 3px solid rgba(0,0,0,0.05);
+            animation: spawn-book 0.5s ease backwards;
+        }
+
+        @keyframes spawn-book {
+            from { transform: translateY(50px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .book-spine:active { 
+            cursor: grabbing; 
+            transform: scale(1.08) translateY(-10px); 
+            z-index: 50;
+            box-shadow: 10px 10px 20px rgba(0,0,0,0.2);
+        }
+
+        .ghost { opacity: 0.2; transform: scale(0.95); transition: none; }
+
+        /* KDC 컬러 포인트 */
+        .category-tag {
+            width: 100%;
+            height: 12px;
+            border-radius: 2px 4px 0 0;
+            margin-bottom: 8px;
+        }
+
+        .title-v {
+            writing-mode: vertical-rl;
+            text-orientation: mixed;
+            font-size: 11px;
+            font-weight: 600;
+            height: 120px;
+            padding: 8px 0;
+            line-height: 1.2;
+            color: #3e2712;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+        }
+
+        .call-number-box {
+            position: absolute;
+            bottom: 12px;
+            width: 85%;
+            background: white;
+            border: 1px solid #d1ccc0;
+            border-radius: 2px;
+            padding: 4px 1px;
+            font-size: 10px;
+            font-weight: 900;
+            text-align: center;
+            box-shadow: inset 0 0 2px rgba(0,0,0,0.05);
+        }
+
+        .call-number-box div:first-child {
+            border-bottom: 1px solid #eee;
+            margin-bottom: 2px;
+            padding-bottom: 2px;
+            letter-spacing: -0.5px;
+        }
+
+        /* 정답 시 파도타기 애니메이션 */
+        @keyframes success-wave {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-30px); }
+        }
+        .success-anim { animation: success-wave 0.6s ease; }
+
+        /* 셰이크 애니메이션 */
+        @keyframes shelf-shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-6px); }
+            40%, 80% { transform: translateX(6px); }
+        }
+        .shake-anim { animation: shelf-shake 0.4s ease-in-out; }
+
+        .modal-scroll { max-height: 45vh; overflow-y: auto; }
+    </style>
+</head>
+<body>
+
+    <!-- Header Area -->
+    <header class="p-4 bg-white/80 backdrop-blur-md border-b border-stone-200 shrink-0 z-20">
+        <div class="max-w-xl mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <button id="home-btn" class="p-2.5 bg-stone-100 text-stone-700 rounded-2xl hover:bg-amber-100 transition-colors" title="홈으로">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                </button>
+                <button id="hint-btn" class="p-2.5 bg-stone-100 text-stone-700 rounded-2xl hover:bg-indigo-100 transition-colors" title="도움말">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                </button>
+            </div>
+            <div class="flex gap-4">
+                <div class="text-right">
+                    <p class="text-[9px] font-bold text-stone-400 uppercase">Score</p>
+                    <p id="score-display" class="text-lg font-black leading-none">0</p>
+                </div>
+                <div class="text-right">
+                    <p class="text-[9px] font-bold text-stone-400 uppercase">Level</p>
+                    <p id="level-display" class="text-lg font-black text-amber-800 leading-none">1</p>
+                </div>
+                <div class="text-right min-w-[45px]">
+                    <p class="text-[9px] font-bold text-stone-400 uppercase">Time</p>
+                    <p id="timer-display" class="text-lg font-black text-rose-500 leading-none">120s</p>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Info/Progress Bar -->
+    <div class="px-5 py-2.5 bg-stone-50/50 shrink-0 border-b border-stone-100">
+        <div class="max-w-xl mx-auto flex justify-between items-center text-[10px] font-bold text-stone-500 uppercase tracking-widest">
+            <span id="level-desc">준비 중...</span>
+            <span id="streak-counter">0 / 5</span>
+        </div>
+        <div class="max-w-xl mx-auto mt-2 w-full bg-stone-200 rounded-full h-1 overflow-hidden">
+            <div id="progress-bar" class="bg-amber-800 h-full transition-all duration-700" style="width: 0%"></div>
+        </div>
+    </div>
+
+    <!-- Play Area -->
+    <main class="flex-1 flex flex-col items-center justify-between py-6 min-h-0">
+        <div class="shelf-area w-full overflow-hidden">
+            <div class="shelf-inner" id="shelf-row">
+                <!-- Books will be injected here -->
+            </div>
+        </div>
+
+        <div class="w-full max-w-sm px-6 shrink-0 mt-4">
+            <button id="submit-btn" class="w-full bg-stone-800 hover:bg-black text-white font-black py-4.5 rounded-2xl shadow-xl transition-all active:scale-95 flex items-center justify-center gap-3 text-lg">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                정리 완료
+            </button>
+            <p class="text-center text-stone-400 text-[10px] font-bold mt-4 uppercase tracking-[0.2em]">KDC Library Master</p>
+        </div>
+    </main>
+
+    <!-- Modal UI -->
+    <div id="modal-overlay" class="fixed inset-0 bg-stone-900/90 backdrop-blur-md z-50 flex items-center justify-center p-6">
+        <div class="bg-white p-8 rounded-[2.5rem] max-w-md w-full text-center shadow-2xl border border-stone-100">
+            <div id="modal-icon-container" class="mb-5 inline-flex p-5 bg-amber-50 rounded-3xl text-amber-800">
+                <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+            </div>
+            <h2 id="modal-title" class="text-2xl font-black mb-3 text-stone-800">도서관의 달인</h2>
+            <div id="modal-body" class="text-stone-600 mb-8 text-sm leading-relaxed"></div>
+            <div id="modal-buttons" class="flex flex-col gap-3"></div>
+        </div>
+    </div>
+
+    <!-- Toast UI -->
+    <div id="toast" class="fixed top-1/3 left-1/2 -translate-x-1/2 px-8 py-3.5 rounded-2xl font-bold shadow-2xl opacity-0 pointer-events-none z-[60] scale-90 transition-all text-sm"></div>
+
+    <script>
+        const KDC_COLORS = {
+            0: "#10b981", 1: "#ef4444", 2: "#6b7280", 3: "#f97316", 4: "#78350f",
+            5: "#0ea5e9", 6: "#eab308", 7: "#84cc16", 8: "#3730a3", 9: "#8b5cf6"
+        };
+
+        const BOOK_DATA = {
+            0: ["디지털 시대의 지식", "컴퓨터 구조론", "정보기록학 개론", "국어 대백과사전", "인공지능의 이해", "데이터베이스 기초",
+"지금 시작하는 인문학", "수상한 인공지능", "인공지능 윤리 수업", "요즘 당근 AI 개발", "웹 디자인 교과서", "스프트웨어 장인", "코딩 진로",
+"데이터를 부탁해", "해킹 맛보기", "책 만드는 일", "서점의 시대", "도서관은 살아있다", "사서교사의 하루", "책 좀 빌려줄래?", "아주 사적인 독서",
+"팩트체크", "기자가 말하는 기자", "뉴스의 거짓말", "모든 책의 역사", "이것도 출판이라고", "책방도감", "도서관의 말들", "인문학 습관"],
+            1: ["미움받을 용기", "소크라테스의 변명", "너에게 쓴 철학 편지", "철학은 날씨를 바꾼다", "로봇도 사랑을 할까", "논어", "맹자",
+"격몽요결", "도덕경", "철학자 도감", "니코마코스 윤리학", "니체 인생수업", "꿈의 해석", "사랑의 기술", "나는 생각이 너무 많아", "화내는 게 나쁜 건가요?",
+"기분이 태도가 되지 않게", "괜찮아, 열일곱 살", "이상심리학", "당신의 밤이 편안했으면 해", "럭키 타로북", "내면소통", "행복해질 용기", "인생 수업"],
+            2: ["아이네이스", "그리스 로마 신화", "세계신화여행", "성과 속", "티베트의 지혜", "아바의 자녀", "종교가 뭐에요", "만들어진 신", "전사 마녀 여성", 
+"고전 신화 백과", "북유럽 신화", "안식", "탈무드", "이슬람 이야기", "어거스틴의 참회록", "스 스스로 행복하라", "무소유", "돌에 새긴 희망"],
+            3: ["총 균 쇠", "정의란 무엇인가", "외우지 않는 공부법", "마케팅 불변의 법칙", "경영의 모험", "민주주의의 정원", "헌법 다시 읽기",
+"교사의 시선", "세시풍속도감", "나의 직업 군인"
+],
+            4: ["이기적 유전자", "코스모스", "종의 기원", "과학이 필요한 시간", "문과 남자의 과학 공부", "SF는 고양이 종말에 반대합니다",
+"거의 모든 것의 역사", "누가 수학 좀 대신 해 줬으면!", "시원폭발 함수", "정승제 선생님이야!", "미적분의 쓸모", "블랙홀에서 살아남는 법",
+"하늘과 바람과 별과 인간", "알고 보니 다 화학이었어", "공기로 빵을 만든다고", "주기율표를 읽는 시간", "천문학자는 별을 보지 않는다", "어, 지금 땅 움직였지?",
+"구름관찰자를 위한 가이드", "생명을 이어온 빛", "사계절 기억책", "바다, 우리가 사는 곳", "식탁 위의 미생물", "다윈 지능", "유전자 쫌 아는 10대",
+"펭귄의 여름", "동물에게 다정한 법", "나무 수업"
+],
+            5: ["대단한 인체", "식물의 위로", "쓸모 있는 치의학", "크레이지 호르몬", "건축 예술의 공학", "나는 반려동물과 산다", "불안할 땐 뇌과학",
+"지구를 살리는 옷장", "화장품이 궁금한 너에게", "박막례시피", "최강록의 요리 노트", "돈까스를 쫓는 모험", "발명으로 미래를 열다", "숨만 쉬어도 과학이네?",
+"요가 하는데 왜 아프죠?", "간호사 생활백서", "우을증 가이드북", "저속노화 식사법", "침묵의 봄", "전기차는 정말 친환경적일까요?", "드론 바이블",
+"커피 과학", "향수 A to Z", "패션의 흑역사", "코코 샤넬", "마숩다! 속초", "도쿄 호텔 도감", "내 집사가 돼줄고양?", "쓸모의 과학, 신소재"],
+            6: ["서양 미술사", "음악의 세계", "영화 예술의 미학", "축구의 모든 것", "사진 촬영 기술", "재즈 역사 산책", "현대 복싱 교본",
+"태권도 산책", "야구의 나라", "리오넬 메시", "왼손은 거들 뿐", "게임 기획자의 꿈", "지브리의 천재들", "신카이 마코토를 말하다", "유튜브의 신",
+"뮤지컬 탐독", "아이류를 읽는 시간", "김이나의 작사법", "어쩌다 디자인", "창작에 대하여", "색이름 사전", "친절한 드로잉", "반 고흐 인생수업",
+"빌리 아일리시", "배우 수업", "그 게임, 내가 만들었어요", "여자가 운동을 한다는데", "파쿠르는 처음이라", "동호인 배드민턴"],
+            7: ["번역가가 되는 법", "슬픔에 이름 붙이기", "라틴어 수업", "중국어 기초 회화", "이 욕이 아무렇지 않다고?", "언어라는 세계", "급식체 사전",
+"한자의 쓸모", "동사의 맛", "경상의 말들", "전라의 말들", "충청의 말들", "미식가를 위한 일본어 안내서", "중국어 지금 시작해", "단단한 영어공부",
+"거의 모든 행동 표현의 스페인어", "여행 스페인어", "이집트 상형문자 배우기", "세상은 라틴어로 가득하다"],
+            8: ["어린 왕자", "데미안", "이방인", "노인과 바다", "로미오와 줄리엣", "돈키호테",
+"완득이", "아몬드", "페인트", "위저드 베이커리", "유원", "죽이고 싶은 아이", "훌훌", "시간을 파는 상점", "달러구트 꿈 백화점",
+"용의자 X의 헌신", "나미야 잡화점의 기적", "백야행", "가면산장 살인사건", "오리엔트 특급살인",
+"1984", "동물농장", "위대한 개츠비", "죄와 벌", "안나 카레니나", "폭풍의 언덕", "오만과 편견", "레 미제라블", "삼국지", "홍루몽", "수호지",
+"해리 포터", "반지의 제왕", "모모", "걸리버 여행기"
+],
+            9: ["조선의 걸 크러시", "벌거벗은 한국사", "북극의 눈물", "지도 위의 역사", "여행의 기술", "안중근 평전", "사기열전", "세계사 추리반",
+"할망은 희망", "모자의 나라 조선", "친절한 한국사", "사피엔스", "똑똑해질 지도?", "스타벅스 지리 여행", "세계 문화유산", "지리의 쓸모", 
+"아우슈비츠의 치과의사", "탈세의 세계사", "열아홉, 유럽", "국화와 칼", "승정원일기", "독도를 부탁해", "여행자의 밥", "처음 읽는 인도사", "수메르 우화"
+]
+            };
+
+        const SURNAMES = ["강", "고", "곽", "구", "권", "김", "남", "노", "류", "마", "명", "문", "민", "박", "배", "백", "변", "설", "성", "소", "손", "송", "신", "심", "안", "양", "엄", "여", "연", "염", "오", "왕", "우", "원", "위", "유", "육", "윤", "은", "이", "임", "장", "전", "정", "조", "주", "지", "진", "차", "채", "천", "최", "탁", "태", "한", "허", "현", "홍", "황"];
+
+        let state = {
+            level: 1, score: 0, streak: 0, timeLeft: 120, isPlaying: false, 
+            solvedLevel5: false, currentBooks: [], timerInterval: null
+        };
+
+        window.onload = () => {
+            document.getElementById('submit-btn').onclick = checkOrder;
+            document.getElementById('home-btn').onclick = handleHome;
+            document.getElementById('hint-btn').onclick = showHint;
+            showWelcome();
+        };
+
+        function showWelcome() {
+            state.isPlaying = false;
+            clearInterval(state.timerInterval);
+            const overlay = document.getElementById('modal-overlay');
+            overlay.classList.remove('hidden');
+            document.getElementById('modal-title').innerHTML = `
+                <span class="block text-[10px] font-bold text-amber-700 uppercase tracking-widest mb-1">도서관 정배열 미션</span>
+                이 책 여기 맞아?!
+            `;
+            document.getElementById('modal-body').innerHTML = `도서관 서가 책 배열이 엉망진창이에요!<br>청구기호에 맞춰 책을 정배열해주세요.`;
+            document.getElementById('modal-buttons').innerHTML = `
+                <button onclick="startGame()" class="w-full bg-stone-800 text-white font-black py-4 rounded-2xl shadow-lg transition-all active:scale-95">정배열 시작</button>
+                <button onclick="showInstructions()" class="w-full bg-stone-100 text-stone-700 font-bold py-4 rounded-2xl transition-all active:scale-95">배열 방법</button>
+            `;
+        }
+
+        function showInstructions() {
+            document.getElementById('modal-title').textContent = "도서관 책 배열방법";
+            document.getElementById('modal-body').innerHTML = `
+                <div class="modal-scroll text-left space-y-5 pr-2">
+                    <section>
+                        <h4 class="text-xs font-black text-amber-800 mb-1">🎯 게임 목적</h4>
+                        <p class="text-[11px] leading-relaxed">뒤섞인 책장 속의 도서들을 도서관의 <b>청구기호 규칙</b>에 맞게 왼쪽에서 오른쪽으로 올바르게 정렬하여 도서관의 질서를 되찾아주세요.</p>
+                    </section>
+
+                    <section>
+                        <h4 class="text-xs font-black text-amber-800 mb-1">🏷️ 청구기호의 구조</h4>
+                        <div class="bg-stone-50 p-2.5 rounded-xl border border-stone-100 text-[11px] space-y-1">
+                            <p><b>분류기호</b> (예: 813.6)</p>
+                            <p class="text-stone-400 font-medium">　↓ 도서의 주제를 나타내는 숫자</p>
+                            <p><b>저자기호</b> (예: 김182해)</p>
+                            <p class="text-stone-400 font-medium">　↓ 저자 성(김) + 저자 이름 기호화(182) + 제목 첫 글자(해)</p>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h4 class="text-xs font-black text-amber-800 mb-1">📏 상세 배열 규칙</h4>
+                        <div class="text-[11px] space-y-2">
+                            <p><b>1. 분류기호:</b> 숫자가 작은 것부터 정렬 (예: 813.5 → 813.6)</p>
+                            <p><b>2. 저자기호(성):</b> 한글 가나다순 정렬 (예: 김 → 박 → 이)</p>
+                            <p><b>3. 저자기호(이름):</b> 성이 같으면 숫자가 작은 순 (예: 김151 → 김182)</p>
+                            <p><b>4. 저자기호(제목):</b> 숫자까지 같으면 제목 첫 글자순 (예: 김182가 → 김182하)</p>
+                        </div>
+                    </section>
+
+                    <section>
+                        <h4 class="text-xs font-black text-amber-800 mb-1">⭐ 점수 및 레벨 제도</h4>
+                        <div class="text-[11px] space-y-1">
+                            <p>• <b>정답:</b> (레벨 × 20점) 획득 + 시간 3초 추가</p>
+                            <p>• <b>오답:</b> 50점 감점 (신중하게 배치하세요!)</p>
+                            <p>• <b>레벨업:</b> 연속으로 5번 정답을 맞히면 다음 레벨로 이동</p>
+                        </div>
+                    </section>
+
+                    <div class="bg-indigo-50 p-3 rounded-xl border border-indigo-100">
+                        <p class="text-[10px] font-bold text-indigo-700 italic text-center underline decoration-indigo-200 decoration-2 underline-offset-4">'도서관의 수호신'을 얻으려면 레벨 5의 문제를 해결하세요!</p>
+                    </div>
+                </div>
+            `;
+            document.getElementById('modal-buttons').innerHTML = `<button onclick="showWelcome()" class="w-full bg-stone-800 text-white font-bold py-4 rounded-2xl transition-all active:scale-95">알겠습니다</button>`;
+        }
+
+        function showHint() {
+            const wasPlaying = state.isPlaying;
+            document.getElementById('modal-overlay').classList.remove('hidden');
+            document.getElementById('modal-title').textContent = "정리 힌트";
+            document.getElementById('modal-body').innerHTML = `
+                <div class="modal-scroll text-left space-y-4 pr-1">
+                    <div class="bg-indigo-50 p-4 rounded-2xl border border-indigo-100">
+                        <p class="text-xs font-bold text-indigo-900 mb-2">📏 배열의 기본 원칙</p>
+                        <ol class="text-[11px] space-y-1 text-indigo-800 font-medium">
+                            <li>1. <b>분류기호</b>: 숫자가 작은 것부터</li>
+                            <li>2. <b>저자 성씨</b>: 가나다순 (ㄱ→ㅎ)</li>
+                            <li>3. <b>저자기호 숫자</b>: 숫자가 작은 것부터</li>
+                            <li>4. <b>제목 초성</b>: 가나다순 (ㄱ→ㅎ)</li>
+                        </ol>
+                    </div>
+                    <div class="bg-stone-50 p-4 rounded-2xl border border-stone-200">
+                        <p class="text-xs font-bold text-stone-800 mb-2">🔡 한글 정렬 순서</p>
+                        <div class="text-[10px] space-y-2 text-stone-600 leading-relaxed">
+                            <p><b>자음:</b> ㄱ ㄲ ㄴ ㄷ ㄸ ㄹ ㅁ ㅂ ㅃ ㅅ ㅆ ㅇ ㅈ ㅉ ㅊ ㅋ ㅌ ㅍ ㅎ</p>
+                            <p><b>모음:</b> ㅏ ㅐ ㅑ ㅒ ㅓ ㅔ ㅕ ㅖ ㅗ ㅘ ㅙ ㅚ ㅛ ㅜ ㅝ ㅞ ㅟ ㅠ ㅡ ㅢ ㅣ</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+            document.getElementById('modal-buttons').innerHTML = `<button onclick="closeHint(${wasPlaying})" class="w-full bg-stone-800 text-white font-bold py-4 rounded-2xl transition-all active:scale-95">확인</button>`;
+        }
+
+        function closeHint(wasPlaying) {
+            if (wasPlaying) document.getElementById('modal-overlay').classList.add('hidden');
+            else showWelcome();
+        }
+
+        function handleHome() {
+            if (!state.isPlaying) return;
+            document.getElementById('modal-overlay').classList.remove('hidden');
+            document.getElementById('modal-title').textContent = "재시작 확인";
+            document.getElementById('modal-body').innerHTML = `정말 처음으로 돌아가시겠습니까?<br>현재까지의 점수가 모두 사라집니다.`;
+            document.getElementById('modal-buttons').innerHTML = `
+                <button onclick="showWelcome()" class="w-full bg-rose-600 text-white font-bold py-4 rounded-2xl transition-all active:scale-95">네, 돌아갑니다</button>
+                <button onclick="document.getElementById('modal-overlay').classList.add('hidden')" class="w-full bg-stone-100 text-stone-700 font-bold py-4 rounded-2xl transition-all active:scale-95">계속 할게요</button>
+            `;
+        }
+
+        function startGame() {
+            state.level = 1; state.score = 0; state.streak = 0; state.timeLeft = 120; state.solvedLevel5 = false; state.isPlaying = true;
+            document.getElementById('modal-overlay').classList.add('hidden');
+            updateUI(); generateLevel(); startTimer();
+        }
+
+        function startTimer() {
+            clearInterval(state.timerInterval);
+            state.timerInterval = setInterval(() => {
+                state.timeLeft--;
+                updateUI();
+                if (state.timeLeft <= 0) endGame("정리 시간이 마감되었습니다.");
+            }, 1000);
+        }
+
+        function formatN(val) {
+            let n = (Math.round(val * 100) / 100).toString();
+            let [i, d] = n.split('.');
+            i = i.padStart(3, '0');
+            return d ? i + "." + d : i;
+        }
+
+        function generateLevel() {
+            const shelf = document.getElementById('shelf-row');
+            shelf.innerHTML = '';
+            let books = [];
+            let desc = "";
+            const count = 5;
+
+            if (state.level === 1) {
+                desc = "Level 1. 이 정도는 껌이죠?";
+                const usedCodes = new Set();
+                for (let i = 0; i < count; i++) {
+                    let cat, cNum;
+                    do {
+                        cat = Math.floor(Math.random() * 10);
+                        cNum = formatN(cat * 100 + Math.random() * 90);
+                    } while (usedCodes.has(cNum));
+                    usedCodes.add(cNum);
+                    books.push(createBook(cat, cNum));
+                }
+            } else if (state.level === 2) {
+                desc = "Level 2. 숫자 대소구분은 할 수 있잖아요?";
+                let cat = Math.floor(Math.random() * 10);
+                for (let i = 0; i < count; i++) {
+                    books.push(createBook(cat, formatN(cat * 100 + (i * 18) + (Math.random() * 5))));
+                }
+            } else if (state.level === 3) {
+                desc = "Level 3. 한글 오름차순 정렬도 할 수 있어야 해요.";
+                const isAdvanced = Math.random() > 0.5;
+                if (!isAdvanced) {
+                    let cat = Math.floor(Math.random() * 10);
+                    let cNum = formatN(cat * 100 + 42.5);
+                    let surs = [...SURNAMES].sort(() => Math.random() - 0.5).slice(0, count).sort();
+                    for (let i = 0; i < count; i++) {
+                        let b = createBook(cat, cNum);
+                        b.authorMark = surs[i] + (100 + i * 40 + Math.floor(Math.random() * 10)) + b.title[0];
+                        books.push(b);
+                    }
+                } else {
+                    let cat = Math.floor(Math.random() * 10);
+                    let base = cat * 100 + Math.floor(Math.random() * 90);
+                    let decimals = [0, 0.05, 0.1, 0.2, 0.25].sort(() => Math.random() - 0.5);
+                    let surs = [...SURNAMES].sort(() => Math.random() - 0.5).slice(0, count);
+                    for (let i = 0; i < count; i++) {
+                        let b = createBook(cat, formatN(base + decimals[i]));
+                        b.authorMark = surs[i] + (200 + i * 2) + b.title[0];
+                        books.push(b);
+                    }
+                }
+            } else if (state.level === 4) {
+                desc = "Level 4. 이 정도는 가볍게 해야죠!";
+                let cat = Math.floor(Math.random() * 10);
+                let baseA = Math.random() * 40;
+                let baseB = baseA + 15 + Math.random() * 20;
+                let classA = formatN(cat * 100 + baseA);
+                let classB = formatN(cat * 100 + baseB);
+                
+                let ratio = 2; 
+                let surs = [...SURNAMES].sort(() => Math.random() - 0.5).slice(0, count);
+                let randOffsets = [10, 50, 90, 130, 170].sort(() => Math.random() - 0.5);
+                
+                for (let i = 0; i < count; i++) {
+                    let b = createBook(cat, (i < ratio) ? classA : classB);
+                    b.authorMark = surs[i] + (200 + randOffsets[i]) + b.title[0];
+                    books.push(b);
+                }
+            } else {
+                desc = "Level 5. 이것도 할 수 있을까?!";
+                const baseCats = [150, 330, 700, 810, 820, 900];
+                let baseCat = baseCats[Math.floor(Math.random() * baseCats.length)];
+                
+                let baseVal = baseCat + Math.random() * 5;
+                let classA = formatN(baseVal);
+                let classB = formatN(baseVal + 0.01 + (Math.random() * 0.05));
+                
+                let sur = SURNAMES[Math.floor(Math.random() * SURNAMES.length)];
+                let startNum = Math.floor(Math.random() * 400) + 100;
+                let randOffsets = [4, 9, 15, 22, 28].sort(() => Math.random() - 0.5);
+                
+                for (let i = 0; i < count; i++) {
+                    let b = createBook(Math.floor(baseCat / 100), (i < 2) ? classA : classB);
+                    b.authorMark = sur + (startNum + randOffsets[i]) + b.title[0];
+                    books.push(b);
+                }
+            }
+
+            const checkSet = new Set();
+            books.forEach(b => {
+                let combined = b.classNum + b.authorMark;
+                let safety = 0;
+                while(checkSet.has(combined) && safety < 10) {
+                    let num = parseInt(b.authorMark.match(/\d+/)[0]);
+                    b.authorMark = b.authorMark.replace(/\d+/, num + 1);
+                    combined = b.classNum + b.authorMark;
+                    safety++;
+                }
+                checkSet.add(combined);
+            });
+
+            document.getElementById('level-desc').textContent = desc;
+            state.currentBooks = books;
+            [...books].sort(() => Math.random() - 0.5).forEach((b, i) => {
+                const ui = createBookUI(b);
+                ui.style.animationDelay = (i * 0.1) + 's';
+                shelf.appendChild(ui);
+            });
+            initDND();
+        }
+
+        function createBook(cat, cNum) {
+            const list = BOOK_DATA[cat];
+            const title = list[Math.floor(Math.random() * list.length)];
+            const sur = SURNAMES[Math.floor(Math.random() * SURNAMES.length)];
+            return {
+                id: Math.random(), cat, classNum: cNum, title,
+                authorMark: sur + (100 + Math.floor(Math.random() * 800)) + title[0],
+                color: KDC_COLORS[cat]
+            };
+        }
+
+        function createBookUI(b) {
+            const el = document.createElement('div');
+            el.className = 'book-spine';
+            el.draggable = true;
+            el.dataset.id = b.id;
+            el.innerHTML = `
+                <div class="category-tag" style="background:${b.color}"></div>
+                <div class="title-v">${b.title}</div>
+                <div class="call-number-box">
+                    <div>${b.classNum}</div>
+                    <div>${b.authorMark}</div>
+                </div>
+            `;
+            return el;
+        }
+
+        function initDND() {
+            const row = document.getElementById('shelf-row');
+            let dragEl = null;
+
+            row.ondragstart = e => {
+                dragEl = e.target;
+                setTimeout(() => e.target.classList.add('ghost'), 0);
+            };
+            row.ondragend = e => e.target.classList.remove('ghost');
+            row.ondragover = e => {
+                e.preventDefault();
+                const after = getAfter(row, e.clientX);
+                if (!after) row.appendChild(dragEl);
+                else row.insertBefore(dragEl, after);
+            };
+
+            row.ontouchstart = e => {
+                const t = e.touches[0];
+                const target = document.elementFromPoint(t.clientX, t.clientY).closest('.book-spine');
+                if (target) { dragEl = target; dragEl.classList.add('ghost'); }
+            };
+            row.ontouchmove = e => {
+                if (!dragEl) return;
+                const t = e.touches[0];
+                const after = getAfter(row, t.clientX);
+                if (!after) row.appendChild(dragEl);
+                else row.insertBefore(dragEl, after);
+            };
+            row.ontouchend = () => { if (dragEl) { dragEl.classList.remove('ghost'); dragEl = null; }};
+        }
+
+        function getAfter(row, x) {
+            const items = [...row.querySelectorAll('.book-spine:not(.ghost)')];
+            return items.reduce((cls, child) => {
+                const box = child.getBoundingClientRect();
+                const offset = x - box.left - box.width / 2;
+                if (offset < 0 && offset > cls.offset) return { offset, element: child };
+                else return cls;
+            }, { offset: -Infinity }).element;
+        }
+
+        function checkOrder() {
+            if (!state.isPlaying) return;
+            const curIds = [...document.querySelectorAll('.book-spine')].map(el => parseFloat(el.dataset.id));
+            const ansIds = [...state.currentBooks].sort(sortLogic).map(b => b.id);
+
+            if (JSON.stringify(curIds) === JSON.stringify(ansIds)) {
+                if (state.level === 5) state.solvedLevel5 = true; 
+                
+                state.score += (state.level * 20); state.streak++; state.timeLeft += 3;
+                showToast(`정확한 배열입니다! +${state.level * 20}`, "bg-emerald-600 text-white");
+                const books = document.querySelectorAll('.book-spine');
+                books.forEach((el, i) => {
+                    setTimeout(() => el.classList.add('success-anim'), i * 80);
+                    setTimeout(() => el.classList.remove('success-anim'), i * 80 + 600);
+                });
+                if (state.streak >= 5) { state.level++; state.streak = 0; }
+                setTimeout(() => { updateUI(); generateLevel(); }, 1000);
+            } else {
+                state.score = Math.max(0, state.score - 50);
+                showToast(`배열이 맞지 않아요. -50`, "bg-rose-600 text-white");
+                const row = document.getElementById('shelf-row');
+                row.classList.add('shake-anim');
+                setTimeout(() => row.classList.remove('shake-anim'), 400);
+                updateUI();
+            }
+        }
+
+        function sortLogic(a, b) {
+            const na = parseFloat(a.classNum), nb = parseFloat(b.classNum);
+            if (na !== nb) return na - nb;
+            const sa = a.authorMark[0], sb = b.authorMark[0];
+            if (sa !== sb) return sa.localeCompare(sb, 'ko');
+            const ca = parseInt(a.authorMark.match(/\d+/)[0]);
+            const cb = parseInt(b.authorMark.match(/\d+/)[0]);
+            if (ca !== cb) return ca - cb;
+            return a.authorMark.slice(-1).localeCompare(b.authorMark.slice(-1), 'ko');
+        }
+
+        function showToast(msg, cls) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.className = `fixed top-1/3 left-1/2 -translate-x-1/2 px-8 py-3.5 rounded-2xl font-bold shadow-2xl z-[60] transition-all opacity-100 scale-100 ${cls}`;
+            setTimeout(() => { t.classList.replace('opacity-100', 'opacity-0'); t.classList.replace('scale-100', 'scale-90'); }, 1500);
+        }
+
+        function updateUI() {
+            document.getElementById('score-display').textContent = state.score;
+            document.getElementById('level-display').textContent = state.level;
+            document.getElementById('timer-display').textContent = `${Math.max(0, state.timeLeft)}s`;
+            document.getElementById('streak-counter').textContent = `${state.streak} / 5`;
+            document.getElementById('progress-bar').style.width = `${(state.streak / 5) * 100}%`;
+        }
+
+        function endGame(msg) {
+            state.isPlaying = false;
+            clearInterval(state.timerInterval);
+            const r = (state.score >= 1200 && state.solvedLevel5) ? { t: "도서관의 수호신", m: "완벽한 사서입니다! 전설의 수호신 등급을 달성했습니다. 🧙‍♂️" } :
+                (state.score >= 800) ? { t: "인간 바코드", m: "청구기호가 뇌에 이식되셨나요? 놀라운 정확도입니다! 🤖" } :
+                (state.score >= 400) ? { t: "베테랑 사서", m: "서가 정리 능력이 훌륭합니다. 수고하셨습니다! 👀" } :
+                { t: "성실한 사서", m: "정리의 기초를 잘 다지셨네요. 조금만 더 노력해볼까요? 🌱" };
+
+            document.getElementById('modal-overlay').classList.remove('hidden');
+            document.getElementById('modal-title').textContent = "최종 결과";
+            document.getElementById('modal-body').innerHTML = `
+                <div class="mb-5">
+                    <p class="text-[10px] uppercase font-bold text-stone-400">Final Score</p>
+                    <div class="text-6xl font-black text-amber-800 my-2">${state.score}</div>
+                    <div class="inline-block px-4 py-1.5 rounded-full text-sm font-bold bg-amber-100 text-amber-900 italic">"${r.t}"</div>
+                </div>
+                <p class="text-stone-500">${r.m}</p>
+                <p class="text-[10px] text-stone-300 mt-4">${msg}</p>
+            `;
+            document.getElementById('modal-buttons').innerHTML = `<button onclick="showWelcome()" class="w-full bg-stone-800 text-white font-bold py-4 rounded-2xl transition-all active:scale-95">첫 화면으로</button>`;
+        }
+    </script>
+</body>
+</html>
